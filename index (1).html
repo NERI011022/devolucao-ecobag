@@ -1,0 +1,1556 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ECOBAG | Devolução</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <style>
+    :root {
+      --verde: #22c55e;
+      --verde-rgb: 34, 197, 94;
+      --verde-escuro: #16a34a;
+      --verde-glow: rgba(34, 197, 94, 0.35);
+      --fundo: #000;
+      --card: #0b0f0c;
+      --borda: #1f2a22;
+      --texto: #e8f5ec;
+      --texto-suave: #8aa093;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      min-height: 100vh;
+      background:
+        radial-gradient(circle at 50% 120%, rgba(var(--verde-rgb), 0.12), transparent 55%),
+        var(--fundo);
+      color: var(--texto);
+      font-family: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+    }
+
+    #fundo {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 0;
+      pointer-events: none;
+    }
+
+    .tela {
+      position: relative;
+      z-index: 1;
+      display: none;
+      min-height: 100vh;
+      padding: 24px;
+      align-items: center;
+      justify-content: center;
+      flex-direction: column;
+      animation: entrar 0.4s ease;
+    }
+    .tela.ativa { display: flex; }
+
+    @keyframes entrar {
+      from { opacity: 0; transform: translateY(12px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    /* Botões */
+    .btn {
+      font: inherit;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      cursor: pointer;
+      border: none;
+      border-radius: 999px;
+      padding: 18px 48px;
+      color: #031007;
+      background: linear-gradient(135deg, var(--verde), var(--verde-escuro));
+      box-shadow: 0 0 0 0 var(--verde-glow), 0 8px 30px var(--verde-glow);
+      transition: transform 0.2s ease, box-shadow 0.2s ease, filter 0.2s ease;
+    }
+    .btn:hover {
+      transform: translateY(-2px) scale(1.03);
+      box-shadow: 0 0 0 6px var(--verde-glow), 0 12px 40px var(--verde-glow);
+      filter: brightness(1.08);
+    }
+    .btn:active { transform: scale(0.98); }
+    .btn:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+
+    .btn-grande { font-size: 1.5rem; padding: 26px 72px; }
+
+    .btn-secundario {
+      background: transparent;
+      color: var(--verde);
+      border: 1.5px solid var(--verde);
+      box-shadow: none;
+    }
+    .btn-secundario:hover {
+      background: rgba(var(--verde-rgb), 0.1);
+      box-shadow: 0 0 20px var(--verde-glow);
+    }
+
+    /* Topo (login) */
+    .btn-pequeno { font-size: 0.8rem; padding: 10px 24px; }
+    .topo {
+      position: fixed;
+      top: 20px;
+      right: 24px;
+      z-index: 10;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    body.no-login .topo { display: none; }
+    .usuario { display: flex; align-items: center; gap: 12px; font-size: 0.9rem; }
+    .avatar {
+      width: 36px; height: 36px;
+      border-radius: 50%;
+      display: grid; place-items: center;
+      background: linear-gradient(135deg, var(--verde), var(--verde-escuro));
+      color: #031007;
+      font-weight: 700;
+    }
+
+    /* Devolução: mapa + formulário */
+    .layout {
+      width: 100%;
+      max-width: 1100px;
+      display: grid;
+      grid-template-columns: 1.3fr 1fr;
+      gap: 24px;
+      align-items: start;
+      margin-top: 50px;
+    }
+    .layout .card { max-width: none; }
+    .mapa-card { padding: 20px; }
+    .mapa-card h2 { font-size: 1.3rem; margin-bottom: 4px; }
+    #mapa {
+      height: 440px;
+      border-radius: 16px;
+      border: 1px solid var(--borda);
+      margin: 14px 0;
+      background: #0b0f0c;
+    }
+    .legenda { display: flex; gap: 18px; flex-wrap: wrap; font-size: 0.85rem; color: var(--texto-suave); }
+    .legenda i {
+      display: inline-block; width: 12px; height: 12px;
+      border-radius: 50%; margin-right: 6px; vertical-align: -1px;
+    }
+    .selecionado {
+      margin-top: 14px;
+      padding: 12px 14px;
+      border: 1px dashed var(--borda);
+      border-radius: 12px;
+      font-size: 0.9rem;
+      color: var(--texto-suave);
+    }
+    .selecionado strong { color: var(--verde); }
+    .pino {
+      width: 22px; height: 22px;
+      border-radius: 50%;
+      border: 3px solid #fff;
+      box-shadow: 0 0 14px currentColor;
+    }
+    .pino.coleta { background: var(--verde); color: var(--verde); }
+    .pino.correios { background: #facc15; color: #facc15; }
+    .leaflet-popup-content { font-family: inherit; color: #111; }
+    .tiles-escuros { filter: invert(1) hue-rotate(180deg) brightness(0.9) contrast(0.9); }
+    .btn-popup {
+      margin-top: 8px; width: 100%;
+      font: inherit; font-weight: 700; font-size: 0.8rem;
+      border: none; border-radius: 999px; padding: 8px 12px; cursor: pointer;
+      background: var(--verde); color: #031007;
+    }
+    @media (max-width: 900px) {
+      .layout { grid-template-columns: 1fr; }
+      #mapa { height: 340px; }
+    }
+
+    /* Aba QR Code (canto inferior esquerdo) */
+    .aba-qr {
+      position: fixed;
+      left: 0;
+      bottom: 84px;
+      z-index: 20;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font: inherit;
+      font-weight: 700;
+      font-size: 0.8rem;
+      letter-spacing: 0.12em;
+      color: #031007;
+      background: linear-gradient(135deg, var(--verde), var(--verde-escuro));
+      border: none;
+      border-radius: 0 999px 999px 0;
+      padding: 12px 20px 12px 14px;
+      cursor: pointer;
+      box-shadow: 0 8px 30px var(--verde-glow);
+      transition: padding 0.2s ease, filter 0.2s ease;
+    }
+    .aba-qr:hover { padding-right: 28px; filter: brightness(1.08); }
+    .modal-qr {
+      position: fixed;
+      inset: 0;
+      z-index: 30;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      background: rgba(0, 0, 0, 0.8);
+      backdrop-filter: blur(4px);
+    }
+    .modal-qr.aberto { display: flex; animation: entrar 0.3s ease; }
+    .modal-qr .card { max-width: 380px; text-align: center; }
+    #qr-imagem {
+      display: inline-block;
+      background: #fff;
+      padding: 14px;
+      border-radius: 16px;
+      margin-bottom: 18px;
+      box-shadow: 0 0 40px var(--verde-glow);
+    }
+    #qr-imagem img, #qr-imagem canvas { display: block; }
+    .modal-qr input { text-align: center; font-size: 0.85rem; margin-bottom: 14px; }
+    .aviso-qr { color: #facc15; font-size: 0.8rem; margin-bottom: 14px; display: none; }
+
+    /* Aba Sobre nós */
+    .aba-sobre { bottom: 28px; }
+    .modal-sobre .card { max-width: 640px; text-align: left; }
+    .abas-sobre { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 22px; }
+    .aba-btn {
+      font: inherit;
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: var(--texto-suave);
+      background: transparent;
+      border: 1.5px solid var(--borda);
+      border-radius: 999px;
+      padding: 8px 16px;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+    .aba-btn:hover { color: var(--texto); border-color: var(--verde); }
+    .aba-btn.ativa { color: #031007; background: var(--verde); border-color: var(--verde); }
+    .painel-sobre { display: none; max-height: 48vh; overflow-y: auto; padding-right: 6px; line-height: 1.65; color: var(--texto-suave); }
+    .painel-sobre.ativo { display: block; animation: entrar 0.3s ease; }
+    .painel-sobre h3 { color: var(--texto); font-size: 1.1rem; margin-bottom: 10px; }
+    .painel-sobre p { margin-bottom: 12px; }
+    .painel-sobre strong { color: var(--texto); }
+    .passos { list-style: none; counter-reset: passo; }
+    .passos li {
+      counter-increment: passo;
+      position: relative;
+      padding-left: 46px;
+      margin-bottom: 16px;
+    }
+    .passos li::before {
+      content: counter(passo);
+      position: absolute;
+      left: 0; top: 0;
+      width: 32px; height: 32px;
+      border-radius: 50%;
+      display: grid; place-items: center;
+      font-weight: 700;
+      color: #031007;
+      background: var(--verde);
+    }
+    .lista-verde { list-style: none; }
+    .lista-verde li { padding-left: 22px; position: relative; margin-bottom: 10px; }
+    .lista-verde li::before {
+      content: "";
+      position: absolute; left: 0; top: 10px;
+      width: 8px; height: 8px; border-radius: 50%;
+      background: var(--verde);
+    }
+
+    /* Login */
+    .card-login { max-width: 420px; }
+    .troca { text-align: center; margin-top: 22px; font-size: 0.9rem; color: var(--texto-suave); }
+    .troca a { color: var(--verde); font-weight: 600; text-decoration: none; }
+    .troca a:hover { text-decoration: underline; }
+    .erro { color: #f87171; font-size: 0.85rem; margin-top: 12px; min-height: 1em; }
+    .btn-social {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      font: inherit;
+      font-weight: 600;
+      color: var(--texto);
+      background: #050806;
+      border: 1.5px solid var(--borda);
+      border-radius: 999px;
+      padding: 14px 20px;
+      margin-bottom: 12px;
+      cursor: pointer;
+      transition: border-color 0.2s, box-shadow 0.2s, transform 0.2s;
+    }
+    .btn-social:hover {
+      border-color: var(--verde);
+      box-shadow: 0 0 20px var(--verde-glow);
+      transform: translateY(-2px);
+    }
+    .divisor {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin: 22px 0;
+      color: var(--texto-suave);
+      font-size: 0.8rem;
+    }
+    .divisor::before, .divisor::after {
+      content: "";
+      flex: 1;
+      height: 1px;
+      background: var(--borda);
+    }
+
+    /* Formulário */
+    .card {
+      width: 100%;
+      max-width: 560px;
+      background: var(--card);
+      border: 1px solid var(--borda);
+      border-radius: 24px;
+      padding: 36px;
+      box-shadow: 0 0 60px rgba(var(--verde-rgb), 0.08);
+    }
+    .card h2 { font-size: 1.6rem; margin-bottom: 6px; }
+    .card h2 span { color: var(--verde); }
+    .card p.sub { color: var(--texto-suave); margin-bottom: 28px; font-size: 0.95rem; }
+
+    .grade { display: grid; grid-template-columns: repeat(6, 1fr); gap: 14px; }
+    .c2 { grid-column: span 2; }
+    .c3 { grid-column: span 3; }
+    .c4 { grid-column: span 4; }
+    .c6 { grid-column: span 6; }
+
+    label {
+      display: block;
+      font-size: 0.75rem;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--texto-suave);
+      margin-bottom: 6px;
+    }
+    input {
+      width: 100%;
+      font: inherit;
+      color: var(--texto);
+      background: #050806;
+      border: 1.5px solid var(--borda);
+      border-radius: 12px;
+      padding: 13px 14px;
+      transition: border-color 0.2s, box-shadow 0.2s;
+    }
+    input::placeholder { color: #3b4a40; }
+    input:focus {
+      outline: none;
+      border-color: var(--verde);
+      box-shadow: 0 0 0 4px var(--verde-glow);
+    }
+
+    .acoes { display: flex; gap: 12px; margin-top: 28px; flex-wrap: wrap; }
+    .acoes .btn { flex: 1; padding: 16px 24px; }
+
+    /* Confirmação */
+    .check {
+      width: 84px; height: 84px;
+      border-radius: 50%;
+      border: 2px solid var(--verde);
+      display: grid; place-items: center;
+      font-size: 2.6rem; color: var(--verde);
+      margin-bottom: 22px;
+      box-shadow: 0 0 40px var(--verde-glow);
+    }
+    .resumo { text-align: center; max-width: 480px; }
+    .resumo h2 { font-size: 1.8rem; margin-bottom: 10px; }
+    .resumo p { color: var(--texto-suave); line-height: 1.6; margin-bottom: 28px; }
+    .resumo strong { color: var(--texto); }
+
+    @media (max-width: 520px) {
+      .card { padding: 24px; }
+      .c2, .c3, .c4 { grid-column: span 6; }
+      .btn-grande { padding: 22px 48px; font-size: 1.25rem; }
+    }
+
+    /* ===== Tamanhos reduzidos (o fundo animado não muda) ===== */
+    .tela { padding: 16px; }
+    .btn { padding: 12px 34px; font-size: 0.85rem; }
+    .btn-grande { font-size: 1.15rem; padding: 18px 54px; }
+    .btn-pequeno { font-size: 0.7rem; padding: 8px 18px; }
+    .topo { top: 14px; right: 16px; gap: 8px; }
+    .usuario { font-size: 0.8rem; gap: 8px; }
+    .avatar { width: 30px; height: 30px; font-size: 0.85rem; }
+
+    .card { max-width: 460px; padding: 24px; border-radius: 20px; }
+    .card h2 { font-size: 1.25rem; margin-bottom: 4px; }
+    .card p.sub { font-size: 0.82rem; margin-bottom: 18px; }
+    .card-login { max-width: 360px; }
+    .layout { max-width: 920px; gap: 16px; margin-top: 40px; }
+    .layout .card { max-width: none; }
+    .mapa-card { padding: 16px; }
+    .mapa-card h2 { font-size: 1.1rem; }
+    #mapa { height: 340px; margin: 10px 0; border-radius: 12px; }
+    .legenda { font-size: 0.75rem; gap: 14px; }
+    .selecionado { font-size: 0.8rem; padding: 9px 12px; margin-top: 10px; }
+
+    .grade { gap: 10px; }
+    label { font-size: 0.65rem; margin-bottom: 4px; }
+    input { padding: 9px 11px; font-size: 0.85rem; border-radius: 10px; }
+    .acoes { margin-top: 18px; gap: 8px; }
+    .acoes .btn { padding: 11px 16px; }
+
+    .btn-social { padding: 10px 16px; font-size: 0.85rem; margin-bottom: 8px; gap: 10px; }
+    .btn-social svg { width: 17px; height: 17px; }
+    .divisor { margin: 16px 0; font-size: 0.72rem; }
+    .troca { font-size: 0.8rem; margin-top: 16px; }
+
+    .check { width: 64px; height: 64px; font-size: 2rem; margin-bottom: 16px; }
+    .resumo { max-width: 400px; }
+    .resumo h2 { font-size: 1.4rem; }
+    .resumo p { font-size: 0.9rem; margin-bottom: 20px; }
+
+    .aba-qr { font-size: 0.7rem; padding: 9px 16px 9px 11px; bottom: 62px; }
+    .aba-qr svg { width: 15px; height: 15px; }
+    .aba-sobre { bottom: 20px; }
+    .modal-qr .card { max-width: 320px; }
+    #qr-imagem { padding: 10px; margin-bottom: 14px; }
+
+    /* Sobre nós: itens à esquerda, informação à direita */
+    .modal-sobre .card { max-width: 640px; text-align: left; }
+    .sobre-corpo { display: grid; grid-template-columns: 170px 1fr; gap: 20px; }
+    .abas-sobre { flex-direction: column; flex-wrap: nowrap; gap: 6px; margin-bottom: 0; }
+    .aba-btn {
+      text-align: left;
+      border-radius: 10px;
+      padding: 9px 12px;
+      font-size: 0.78rem;
+    }
+    .conteudo-sobre { border-left: 1px solid var(--borda); padding-left: 20px; min-width: 0; }
+    .painel-sobre { max-height: 50vh; font-size: 0.85rem; line-height: 1.55; }
+    .painel-sobre h3 { font-size: 1rem; }
+    .passos li { padding-left: 40px; margin-bottom: 12px; }
+    .passos li::before { width: 28px; height: 28px; font-size: 0.8rem; }
+    /* Acessibilidade */
+    .btn-acess {
+      position: fixed;
+      right: 16px;
+      bottom: 16px;
+      z-index: 25;
+      width: 46px; height: 46px;
+      border-radius: 50%;
+      border: none;
+      cursor: pointer;
+      display: grid; place-items: center;
+      color: #031007;
+      background: linear-gradient(135deg, var(--verde), var(--verde-escuro));
+      box-shadow: 0 6px 24px var(--verde-glow);
+      transition: transform 0.2s ease, box-shadow 0.2s ease;
+    }
+    .btn-acess:hover { transform: scale(1.08); box-shadow: 0 0 0 5px var(--verde-glow); }
+    .btn-acess:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+    .painel-acess {
+      position: fixed;
+      right: 16px;
+      bottom: 72px;
+      z-index: 25;
+      width: 250px;
+      display: none;
+      background: var(--card);
+      border: 1px solid var(--borda);
+      border-radius: 18px;
+      padding: 16px;
+      box-shadow: 0 0 40px rgba(var(--verde-rgb), 0.15);
+    }
+    .painel-acess.aberto { display: block; animation: entrar 0.25s ease; }
+    .painel-acess h3 { font-size: 0.95rem; margin-bottom: 12px; }
+    .linha-acess { display: flex; align-items: center; justify-content: space-between; font-size: 0.85rem; margin-bottom: 12px; }
+    .interruptor {
+      position: relative;
+      width: 44px; height: 24px;
+      border: none; border-radius: 999px;
+      background: var(--borda);
+      cursor: pointer;
+      transition: background 0.2s ease;
+    }
+    .interruptor::after {
+      content: "";
+      position: absolute;
+      top: 3px; left: 3px;
+      width: 18px; height: 18px;
+      border-radius: 50%;
+      background: #fff;
+      transition: transform 0.2s ease;
+    }
+    .interruptor[aria-checked="true"] { background: var(--verde); }
+    .interruptor[aria-checked="true"]::after { transform: translateX(20px); }
+    .interruptor:focus-visible, .cor-bolinha:focus-visible, .btn-mini:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+    .btn-mini {
+      width: 100%;
+      font: inherit;
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: var(--verde);
+      background: transparent;
+      border: 1.5px solid var(--verde);
+      border-radius: 999px;
+      padding: 8px 12px;
+      cursor: pointer;
+      margin-bottom: 14px;
+      transition: background 0.2s ease;
+    }
+    .btn-mini:hover { background: rgba(var(--verde-rgb), 0.12); }
+    .rotulo-acess { font-size: 0.7rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--texto-suave); margin-bottom: 8px; }
+    .cores { display: flex; gap: 10px; flex-wrap: wrap; }
+    .cor-bolinha {
+      width: 28px; height: 28px;
+      border-radius: 50%;
+      border: 2px solid transparent;
+      cursor: pointer;
+      transition: transform 0.15s ease;
+    }
+    .cor-bolinha:hover { transform: scale(1.15); }
+    .cor-bolinha.ativa { border-color: #fff; box-shadow: 0 0 10px currentColor; }
+
+
+    /* Pontos reais x fictícios */
+    .status-mapa { font-size: 0.78rem; color: var(--texto-suave); margin: 10px 0 0; min-height: 1.2em; }
+    .leg-real { background: var(--verde); border: 2px solid #fff; }
+    .leg-fict { background: transparent; border: 2px dashed var(--verde); }
+    .selo {
+      display: inline-block;
+      font-size: 0.62rem;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      padding: 2px 8px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+    .selo-real { background: #16a34a; color: #fff; }
+    .selo-fict { background: #fef3c7; color: #92400e; border: 1px dashed #d97706; }
+    .lista-pontos { max-height: 170px; overflow-y: auto; margin-top: 10px; padding-right: 4px; }
+    .item-ponto {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font: inherit;
+      font-size: 0.8rem;
+      color: var(--texto);
+      text-align: left;
+      background: transparent;
+      border: 1px solid var(--borda);
+      border-radius: 10px;
+      padding: 8px 10px;
+      margin-bottom: 6px;
+      cursor: pointer;
+      transition: border-color 0.2s ease, background 0.2s ease;
+    }
+    .item-ponto:hover { border-color: var(--verde); background: rgba(var(--verde-rgb), 0.07); }
+    .item-ponto small { color: var(--texto-suave); }
+    .pop { font-size: 0.85rem; line-height: 1.6; color: #111; }
+    .pop .selo { margin: 2px 0; }
+    #mapa { height: 380px; }
+
+    /* Ícones e título só aparecem na tela principal (a do botão DEVOLUÇÃO) */
+    body.fora-inicio .topo,
+    body.fora-inicio .titulo-topo,
+    body.fora-inicio .aba-qr,
+    body.fora-inicio .btn-acess,
+    body.fora-inicio .painel-acess,
+    body.modal-aberto .topo,
+    body.modal-aberto .titulo-topo,
+    body.modal-aberto .aba-qr,
+    body.modal-aberto .btn-acess,
+    body.modal-aberto .painel-acess { display: none; }
+
+    /* Título no topo */
+    .titulo-topo {
+      position: fixed;
+      top: 12px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 10;
+      font-size: 1.5rem;
+      font-weight: 800;
+      letter-spacing: 0.35em;
+      padding-left: 0.35em;
+      color: var(--verde);
+      text-shadow: 0 0 18px var(--verde-glow);
+      pointer-events: none;
+    }
+    @media (max-width: 600px) {
+      .titulo-topo { left: 16px; transform: none; font-size: 1.15rem; letter-spacing: 0.25em; }
+    }
+
+    /* Devolução: formulário em cima, mapa numa aba embaixo */
+    .layout { grid-template-columns: 1fr; max-width: 460px; }
+    .layout #form-endereco { order: 1; }
+    .layout .mapa-card { order: 2; padding: 0; overflow: hidden; }
+    .mapa-toggle {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font: inherit;
+      color: var(--texto);
+      background: transparent;
+      border: none;
+      padding: 14px 20px;
+      cursor: pointer;
+      text-align: left;
+      transition: background 0.2s ease;
+    }
+    .mapa-toggle:hover { background: rgba(var(--verde-rgb), 0.07); }
+    .mapa-toggle strong { display: block; font-size: 1rem; }
+    .mapa-toggle small { color: var(--texto-suave); font-size: 0.75rem; }
+    .mapa-toggle .seta { color: var(--verde); transition: transform 0.3s ease; }
+    .mapa-toggle.aberto .seta { transform: rotate(180deg); }
+    .mapa-conteudo { display: none; padding: 0 16px 16px; }
+    .mapa-conteudo.aberto { display: block; animation: entrar 0.3s ease; }
+
+    @media (max-width: 600px) {
+      .sobre-corpo { grid-template-columns: 1fr; }
+      .abas-sobre { flex-direction: row; flex-wrap: wrap; }
+      .conteudo-sobre { border-left: none; padding-left: 0; }
+    }
+  </style>
+</head>
+<body>
+
+  <canvas id="fundo"></canvas>
+
+  <div class="titulo-topo">ECOBAG</div>
+
+  <!-- TELA 1: Início -->
+  <main id="tela-inicio" class="tela ativa">
+    <button class="btn btn-grande" onclick="irPara('tela-endereco')">DEVOLUÇÃO</button>
+  </main>
+
+  <!-- Canto superior direito: login -->
+  <div class="topo" id="topo">
+    <button class="btn btn-secundario btn-pequeno" id="btn-entrar" onclick="irPara('tela-login')">ENTRAR</button>
+    <button class="btn btn-pequeno" id="btn-criar" onclick="irPara('tela-cadastro')">CRIAR CONTA</button>
+    <div class="usuario" id="usuario" style="display:none;">
+      <span class="avatar" id="avatar">U</span>
+      <span id="nome-usuario">Usuário</span>
+      <button class="btn btn-secundario btn-pequeno" onclick="sair()">SAIR</button>
+    </div>
+  </div>
+
+  <!-- TELA: Login -->
+  <main id="tela-login" class="tela">
+    <div class="card card-login">
+      <h2>Entrar na <span>conta</span></h2>
+      <p class="sub">Acesse para acompanhar suas devoluções.</p>
+
+      <button type="button" class="btn-social" onclick="entrarSocial('Google')">
+        <svg width="20" height="20" viewBox="0 0 48 48"><path fill="#FFC107" d="M43.6 20.1H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 8 3l5.7-5.7C34 6.1 29.3 4 24 4 13 4 4 13 4 24s9 20 20 20 20-9 20-20c0-1.3-.1-2.6-.4-3.9z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 8 3l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.1H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.6-.4-3.9z"/></svg>
+        Continuar com Google
+      </button>
+      <button type="button" class="btn-social" onclick="entrarSocial('Microsoft')">
+        <svg width="20" height="20" viewBox="0 0 24 24"><path fill="#F25022" d="M1 1h10v10H1z"/><path fill="#7FBA00" d="M13 1h10v10H13z"/><path fill="#00A4EF" d="M1 13h10v10H1z"/><path fill="#FFB900" d="M13 13h10v10H13z"/></svg>
+        Continuar com Microsoft
+      </button>
+      <button type="button" class="btn-social" onclick="entrarSocial('Apple')">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="#fff"><path d="M16.4 12.6c0-2.4 2-3.5 2.1-3.6-1.1-1.700-2.900-1.900-3.500-1.900-1.500-.2-2.900.9-3.700.9-.8 0-1.900-.9-3.200-.8-1.600 0-3.100 1-4 2.400-1.700 3-.4 7.400 1.200 9.800.8 1.200 1.800 2.500 3 2.400 1.200 0 1.700-.8 3.100-.8s1.900.8 3.200.8c1.300 0 2.100-1.200 2.900-2.400.9-1.400 1.300-2.700 1.300-2.800-.1 0-2.400-.9-2.400-3.900zM14 5.400c.7-.8 1.100-1.900 1-3-1 0-2.100.7-2.800 1.500-.6.700-1.100 1.800-1 2.900 1.100.1 2.200-.6 2.800-1.400z"/></svg>
+        Continuar com Apple
+      </button>
+
+      <div class="divisor"><span>ou use seu e-mail</span></div>
+
+      <form id="form-login">
+        <div style="margin-bottom:14px;">
+          <label for="email">E-mail</label>
+          <input id="email" type="email" placeholder="voce@gmail.com" required>
+        </div>
+        <div>
+          <label for="senha">Senha</label>
+          <input id="senha" type="password" placeholder="••••••••" required minlength="4">
+        </div>
+        <div class="acoes">
+          <button type="button" class="btn btn-secundario" onclick="irPara('tela-inicio')">VOLTAR</button>
+          <button type="submit" class="btn">ENTRAR</button>
+        </div>
+      </form>
+      <p class="troca">Não tem conta? <a href="#" onclick="irPara('tela-cadastro'); return false;">Criar conta</a></p>
+    </div>
+  </main>
+
+  <!-- TELA: Criar conta -->
+  <main id="tela-cadastro" class="tela">
+    <div class="card card-login">
+      <h2>Criar <span>conta</span></h2>
+      <p class="sub">Cadastre-se para solicitar e acompanhar devoluções.</p>
+
+      <button type="button" class="btn-social" onclick="entrarSocial('Google')">
+        <svg width="20" height="20" viewBox="0 0 48 48"><path fill="#FFC107" d="M43.6 20.1H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 8 3l5.7-5.7C34 6.1 29.3 4 24 4 13 4 4 13 4 24s9 20 20 20 20-9 20-20c0-1.3-.1-2.6-.4-3.9z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 8 3l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.1H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.6-.4-3.9z"/></svg>
+        Cadastrar com Google
+      </button>
+
+      <div class="divisor"><span>ou cadastre com e-mail</span></div>
+
+      <form id="form-cadastro">
+        <div style="margin-bottom:14px;">
+          <label for="cad-nome">Nome completo</label>
+          <input id="cad-nome" type="text" placeholder="Seu nome" required>
+        </div>
+        <div style="margin-bottom:14px;">
+          <label for="cad-email">E-mail</label>
+          <input id="cad-email" type="email" placeholder="voce@gmail.com" required>
+        </div>
+        <div style="margin-bottom:14px;">
+          <label for="cad-senha">Senha</label>
+          <input id="cad-senha" type="password" placeholder="Mínimo 6 caracteres" required minlength="6">
+        </div>
+        <div>
+          <label for="cad-senha2">Confirmar senha</label>
+          <input id="cad-senha2" type="password" placeholder="Repita a senha" required minlength="6">
+        </div>
+        <p id="erro-cadastro" class="erro"></p>
+        <div class="acoes">
+          <button type="button" class="btn btn-secundario" onclick="irPara('tela-inicio')">VOLTAR</button>
+          <button type="submit" class="btn">CRIAR CONTA</button>
+        </div>
+      </form>
+      <p class="troca">Já tem conta? <a href="#" onclick="irPara('tela-login'); return false;">Entrar</a></p>
+    </div>
+  </main>
+
+  <!-- TELA 2: Endereço -->
+  <main id="tela-endereco" class="tela">
+    <div class="layout">
+      <section class="card mapa-card">
+        <button type="button" class="mapa-toggle" id="btn-mapa" onclick="alternarMapa()" aria-expanded="false">
+          <span>
+            <strong>Pontos de <span style="color:var(--verde)">coleta</span></strong>
+            <small>Toque para ver o mapa</small>
+          </span>
+          <svg class="seta" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+        </button>
+        <div class="mapa-conteudo" id="mapa-conteudo">
+        <div class="status-mapa" id="status-mapa" role="status"></div>
+        <div id="mapa"></div>
+        <div class="legenda">
+          <span><i class="leg-real"></i>REAL</span>
+          <span><i class="leg-fict"></i>FICTÍCIO</span>
+          <span><i style="background:var(--verde)"></i>Coleta</span>
+          <span><i style="background:#facc15"></i>Correios</span>
+          <span><i style="background:#3b82f6"></i>Você</span>
+        </div>
+        <div class="lista-pontos" id="lista-pontos"></div>
+        <div class="selecionado" id="selecionado">Nenhum ponto selecionado.</div>
+        </div>
+      </section>
+
+    <form class="card" id="form-endereco" autocomplete="on" novalidate>
+      <h2>Endereço de <span>coleta</span></h2>
+      <p class="sub">Informe onde o produto deve ser retirado.</p>
+
+      <div class="grade">
+        <div class="c6">
+          <label for="nome">Nome completo</label>
+          <input id="nome" name="name" type="text" placeholder="Seu nome" required>
+        </div>
+        <div class="c2">
+          <label for="cep">CEP</label>
+          <input id="cep" name="postal-code" type="text" inputmode="numeric" maxlength="9" placeholder="00000-000" required>
+        </div>
+        <div class="c4">
+          <label for="rua">Rua</label>
+          <input id="rua" name="street-address" type="text" placeholder="Nome da rua" required>
+        </div>
+        <div class="c2">
+          <label for="numero">Número</label>
+          <input id="numero" type="text" placeholder="123" required>
+        </div>
+        <div class="c4">
+          <label for="complemento">Complemento</label>
+          <input id="complemento" type="text" placeholder="Apto, bloco... (opcional)">
+        </div>
+        <div class="c3">
+          <label for="bairro">Bairro</label>
+          <input id="bairro" type="text" placeholder="Bairro" required>
+        </div>
+        <div class="c2">
+          <label for="cidade">Cidade</label>
+          <input id="cidade" type="text" placeholder="Cidade" required>
+        </div>
+        <div class="c1" style="grid-column: span 1;">
+          <label for="uf">UF</label>
+          <input id="uf" type="text" maxlength="2" placeholder="SP" required style="text-transform: uppercase;">
+        </div>
+      </div>
+
+      <div class="acoes">
+        <button type="button" class="btn btn-secundario" onclick="irPara('tela-inicio')">VOLTAR</button>
+        <button type="submit" class="btn">CONFIRMAR</button>
+      </div>
+    </form>
+    </div>
+  </main>
+
+  <!-- TELA 3: Confirmação -->
+  <main id="tela-confirmacao" class="tela">
+    <div class="check">✓</div>
+    <div class="resumo">
+      <h2>Devolução solicitada!</h2>
+      <p id="texto-resumo"></p>
+      <button class="btn" onclick="novaDevolucao()">NOVA DEVOLUÇÃO</button>
+    </div>
+  </main>
+
+  <!-- Acessibilidade -->
+  <button class="btn-acess" id="btn-acess" onclick="alternarPainel()" aria-label="Acessibilidade" aria-expanded="false">
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#031007" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="4.5" r="1.8"/><path d="M5 8.5l7 1.5 7-1.5M12 10v4.5M8.5 21l3.5-6.5 3.5 6.5"/></svg>
+  </button>
+  <div class="painel-acess" id="painel-acess" role="dialog" aria-label="Opções de acessibilidade">
+    <h3>Acessibilidade</h3>
+    <div class="linha-acess">
+      <span>Narrador</span>
+      <button class="interruptor" id="sw-narrador" role="switch" aria-checked="false" aria-label="Narrador" onclick="alternarNarrador()"></button>
+    </div>
+    <button class="btn-mini" onclick="ouvirTela()">Ouvir ajuda desta tela</button>
+    <div class="rotulo-acess">Cor do tema</div>
+    <div class="cores" id="cores"></div>
+  </div>
+
+  <!-- Aba QR Code -->
+  <button class="aba-qr" onclick="abrirQR()" aria-label="Abrir QR Code">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#031007" stroke-width="2.4" stroke-linecap="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3M21 14v.01M14 21h3M21 17v4"/></svg>
+    QR CODE
+  </button>
+
+  <div class="modal-qr" id="modal-qr" onclick="if (event.target === this) fecharQR()">
+    <div class="card">
+      <h2>Acesse pelo <span>celular</span></h2>
+      <p class="sub">Aponte a câmera para o QR Code para abrir o site.</p>
+      <div id="qr-imagem"></div>
+      <p class="aviso-qr" id="aviso-qr">Este arquivo está aberto no seu computador. Para o celular acessar, publique o site e cole o link abaixo.</p>
+      <input id="qr-url" type="url" placeholder="Cole aqui o link do site (https://...)">
+      <div class="acoes" style="margin-top:0;">
+        <button type="button" class="btn btn-secundario" onclick="fecharQR()">FECHAR</button>
+        <button type="button" class="btn" onclick="gerarQR(document.getElementById('qr-url').value.trim())">GERAR</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Aba Sobre nós -->
+  <button class="aba-qr aba-sobre" onclick="abrirSobre()" aria-label="Abrir Sobre">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#031007" stroke-width="2.4" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/></svg>
+    SOBRE
+  </button>
+
+  <div class="modal-qr modal-sobre" id="modal-sobre" onclick="if (event.target === this) fecharSobre()">
+    <div class="card">
+      <h2><span>Sobre</span></h2>
+      <p class="sub">Conheça como funciona a devolução da ecobag.</p>
+
+      <div class="sobre-corpo">
+      <div class="abas-sobre">
+        <button class="aba-btn ativa" onclick="mostrarSecao('sec-processo', this)">Devolução</button>
+        <button class="aba-btn" onclick="mostrarSecao('sec-logistica', this)">Logística Reversa</button>
+        <button class="aba-btn" onclick="mostrarSecao('sec-parcerias', this)">Parcerias</button>
+        <button class="aba-btn" onclick="mostrarSecao('sec-sustentabilidade', this)">Sustentabilidade</button>
+        <button class="aba-btn" onclick="mostrarSecao('sec-contato', this)">Contato</button>
+      </div>
+
+      <div class="conteudo-sobre">
+      <div class="painel-sobre ativo" id="sec-processo">
+        <h3>Como devolver a sua ecobag</h3>
+        <p>Nosso produto é uma <strong>ecobag feita com tecido reutilizável</strong>, pensada para durar e, quando chegar ao fim do uso, voltar para o ciclo em vez de virar lixo.</p>
+        <ol class="passos">
+          <li><strong>Solicite.</strong> Clique em DEVOLUÇÃO na tela inicial e informe seus dados (ou confirme direto).</li>
+          <li><strong>Escolha um ponto.</strong> Selecione no mapa o ponto de coleta ou a agência dos Correios mais próxima.</li>
+          <li><strong>Entregue a ecobag.</strong> Leve-a limpa e seca ao ponto escolhido. Não precisa de embalagem especial.</li>
+          <li><strong>Triagem.</strong> A ecobag é avaliada: em bom estado, é higienizada e volta a ser usada, vendida ou doada.</li>
+          <li><strong>Novo ciclo.</strong> Se estiver desgastada, o tecido é aproveitado para fazer novas peças ou encaminhado para reciclagem têxtil.</li>
+        </ol>
+      </div>
+
+      <div class="painel-sobre" id="sec-logistica">
+        <h3>O que é logística reversa</h3>
+        <p>É o caminho inverso da cadeia de distribuição: o produto sai do consumidor e volta para o fabricante ou para um destino adequado depois de usado, trocado, com defeito ou fora de uso.</p>
+        <p>Ela organiza o <strong>retorno de produtos e embalagens</strong>, reduz o descarte incorreto e permite recuperar valor dos materiais por meio de reaproveitamento, remanufatura ou reciclagem.</p>
+        <p>No Brasil, a Política Nacional de Resíduos Sólidos (Lei 12.305/2010) estabelece a responsabilidade compartilhada pelo ciclo de vida dos produtos.</p>
+      </div>
+
+      <div class="painel-sobre" id="sec-parcerias">
+        <h3>Nossos parceiros</h3>
+        <p>Trabalhamos com uma rede de apoio para que devolver seja simples e próximo de você.</p>
+        <ul class="lista-verde">
+          <li><strong>Correios:</strong> agências usadas como pontos de recebimento.</li>
+          <li><strong>Pontos de coleta:</strong> comércios e locais parceiros espalhados pela cidade.</li>
+          <li><strong>Cooperativas de reciclagem:</strong> destino de materiais sem condição de reuso.</li>
+          <li><strong>Transportadoras:</strong> levam os produtos dos pontos até o centro de triagem.</li>
+        </ul>
+      </div>
+
+      <div class="painel-sobre" id="sec-sustentabilidade">
+        <h3>Compromisso com o meio ambiente</h3>
+        <ul class="lista-verde">
+          <li>Menos resíduos indo para aterros e descarte irregular.</li>
+          <li>Reaproveitamento de materiais, economizando recursos naturais.</li>
+          <li>Produtos em bom estado podem voltar ao mercado ou ser doados.</li>
+          <li>Economia de custos para empresas e benefício social para a comunidade.</li>
+        </ul>
+      </div>
+
+      <div class="painel-sobre" id="sec-contato">
+        <h3>Fale com a gente</h3>
+        <p>Projeto desenvolvido como trabalho de conclusão de curso (TCC) em Logística.</p>
+        <ul class="lista-verde">
+          <li><strong>E-mail:</strong> contato@exemplo.com.br (fictício)</li>
+          <li><strong>Telefone:</strong> (11) 0000-0000 (fictício)</li>
+          <li><strong>Atendimento:</strong> segunda a sexta, das 9h às 18h</li>
+        </ul>
+      </div>
+      </div>
+      </div>
+
+      <div class="acoes">
+        <button type="button" class="btn btn-secundario" onclick="fecharSobre()">FECHAR</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // Quando uma janela (QR Code ou Sobre) está aberta, esconde os ícones do canto
+    (function () {
+      const janelas = document.querySelectorAll('.modal-qr');
+      const atualizar = () => document.body.classList.toggle(
+        'modal-aberto', [...janelas].some(j => j.classList.contains('aberto')));
+      janelas.forEach(j => new MutationObserver(atualizar).observe(j, { attributes: true, attributeFilter: ['class'] }));
+    })();
+
+    // ===== Acessibilidade =====
+    let narradorAtivo = false;
+    let usandoTeclado = false;
+
+    const AJUDA_TELAS = {
+      'tela-inicio': 'Tela inicial. Toque no botão Devolução para começar a devolver sua ecobag. No topo direito, você pode entrar ou criar uma conta.',
+      'tela-endereco': 'Tela de devolução. Preencha seus dados, ou toque em Confirmar direto. Mais abaixo, abra a aba Pontos de coleta para ver o mapa e escolher onde entregar.',
+      'tela-login': 'Tela de login. Entre com Google, Microsoft, Apple, ou com e-mail e senha. Se não tem conta, use o link Criar conta.',
+      'tela-cadastro': 'Tela de cadastro. Preencha nome, e-mail e senha para criar sua conta, ou use o Google.',
+      'tela-confirmacao': 'Devolução solicitada com sucesso. Toque em Nova devolução para voltar ao início.'
+    };
+    const AJUDA_BOTOES = {
+      'devolução': 'Abre o formulário para devolver sua ecobag.',
+      'entrar': 'Abre a tela de login.',
+      'criar conta': 'Abre a tela para criar sua conta.',
+      'sair': 'Sai da sua conta.',
+      'voltar': 'Volta para a tela anterior.',
+      'confirmar': 'Envia a solicitação de devolução. Pode confirmar mesmo sem preencher.',
+      'nova devolução': 'Volta ao início para fazer outra devolução.',
+      'qr code': 'Abre um QR Code para acessar o site pelo celular.',
+      'sobre': 'Abre informações sobre a devolução, a logística reversa e as parcerias.',
+      'fechar': 'Fecha esta janela.',
+      'gerar': 'Gera o QR Code com o link informado.',
+      'selecionar': 'Escolhe este ponto de coleta.'
+    };
+
+    function falar(texto, fila) {
+      if (!('speechSynthesis' in window) || !texto) return;
+      if (!fila) speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(texto);
+      u.lang = 'pt-BR';
+      const voz = speechSynthesis.getVoices().find(v => v.lang && v.lang.toLowerCase().startsWith('pt'));
+      if (voz) u.voice = voz;
+      speechSynthesis.speak(u);
+    }
+
+    function descrever(el) {
+      if (el.closest('.leaflet-marker-icon')) return 'Marcador no mapa. Um balão vai abrir com o nome do ponto.';
+      const alvo = el.closest('button, a, input, select, textarea, label, h2, h3, li, p, .leaflet-popup-content, .selecionado, .legenda');
+      if (!alvo) return '';
+      if (alvo.tagName === 'INPUT' || alvo.tagName === 'TEXTAREA') {
+        const rot = alvo.id && document.querySelector('label[for="' + alvo.id + '"]');
+        const nome = rot ? rot.textContent.trim() : (alvo.getAttribute('aria-label') || 'campo');
+        const dica = alvo.placeholder ? ' Exemplo: ' + alvo.placeholder + '.' : '';
+        return 'Campo ' + nome + '.' + dica;
+      }
+      if (alvo.tagName === 'LABEL') return 'Campo ' + alvo.textContent.trim() + '.';
+      const texto = (alvo.getAttribute('aria-label') || alvo.innerText || '').replace(/\s+/g, ' ').trim();
+      if (!texto) return '';
+      if (alvo.tagName === 'BUTTON') {
+        const ajuda = AJUDA_BOTOES[texto.toLowerCase()] || '';
+        return 'Botão ' + texto + '. ' + ajuda;
+      }
+      return texto.slice(0, 400);
+    }
+
+    function alternarNarrador() {
+      narradorAtivo = !narradorAtivo;
+      document.getElementById('sw-narrador').setAttribute('aria-checked', narradorAtivo);
+      if (narradorAtivo) {
+        falar('Narrador ativado. Clique em qualquer item para ouvir o que ele faz.');
+      } else if ('speechSynthesis' in window) {
+        speechSynthesis.cancel();
+      }
+    }
+    function ouvirTela() {
+      const tela = document.querySelector('.tela.ativa');
+      falar(tela ? AJUDA_TELAS[tela.id] : '');
+    }
+    function alternarPainel() {
+      const painel = document.getElementById('painel-acess');
+      const abrir = !painel.classList.contains('aberto');
+      painel.classList.toggle('aberto', abrir);
+      document.getElementById('btn-acess').setAttribute('aria-expanded', abrir);
+    }
+
+    // Narra o que a pessoa clica (menos dentro do painel de acessibilidade)
+    document.addEventListener('click', e => {
+      if (!narradorAtivo || e.target.closest('#painel-acess, #btn-acess')) return;
+      falar(descrever(e.target));
+    });
+    // Para quem usa teclado: narra o item que recebe o foco
+    document.addEventListener('keydown', e => { if (e.key === 'Tab') usandoTeclado = true; });
+    document.addEventListener('mousedown', () => { usandoTeclado = false; });
+    document.addEventListener('focusin', e => {
+      if (!narradorAtivo || !usandoTeclado || e.target.closest('#painel-acess')) return;
+      falar(descrever(e.target));
+    });
+
+    // Temas de cor (tons leves)
+    const TEMAS = [
+      { nome: 'Verde',   cor: '#22c55e', escuro: '#16a34a', rgb: '34, 197, 94' },
+      { nome: 'Azul',    cor: '#38bdf8', escuro: '#0ea5e9', rgb: '56, 189, 248' },
+      { nome: 'Roxo',    cor: '#a78bfa', escuro: '#8b5cf6', rgb: '167, 139, 250' },
+      { nome: 'Rosa',    cor: '#f472b6', escuro: '#ec4899', rgb: '244, 114, 182' },
+      { nome: 'Âmbar',   cor: '#fbbf24', escuro: '#f59e0b', rgb: '251, 191, 36' },
+      { nome: 'Turquesa',cor: '#2dd4bf', escuro: '#14b8a6', rgb: '45, 212, 191' },
+      { nome: 'Laranja', cor: '#fb923c', escuro: '#f97316', rgb: '251, 146, 60' }
+    ];
+    function aplicarTema(i, falarNome) {
+      const t = TEMAS[i];
+      const raiz = document.documentElement.style;
+      raiz.setProperty('--verde', t.cor);
+      raiz.setProperty('--verde-escuro', t.escuro);
+      raiz.setProperty('--verde-rgb', t.rgb);
+      raiz.setProperty('--verde-glow', 'rgba(' + t.rgb + ', 0.35)');
+      window.corRGB = t.rgb;
+      document.querySelectorAll('.cor-bolinha').forEach((b, j) => b.classList.toggle('ativa', j === i));
+      try { localStorage.setItem('tema-ecobag', i); } catch (e) {}
+      if (window.mapaPronto) window.redesenharPontos(); // atualiza a cor dos pinos
+      if (falarNome && narradorAtivo) falar('Tema ' + t.nome.toLowerCase() + ' aplicado.');
+    }
+    (function montarTemas() {
+      const caixa = document.getElementById('cores');
+      TEMAS.forEach((t, i) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'cor-bolinha';
+        b.style.background = t.cor;
+        b.style.color = t.cor;
+        b.setAttribute('aria-label', 'Tema ' + t.nome);
+        b.title = t.nome;
+        b.onclick = () => aplicarTema(i, true);
+        caixa.appendChild(b);
+      });
+      let salvo = 0;
+      try { salvo = parseInt(localStorage.getItem('tema-ecobag'), 10) || 0; } catch (e) {}
+      aplicarTema(TEMAS[salvo] ? salvo : 0, false);
+    })();
+
+    // Sobre nós
+    function abrirSobre() { document.getElementById('modal-sobre').classList.add('aberto'); }
+    function fecharSobre() { document.getElementById('modal-sobre').classList.remove('aberto'); }
+    function mostrarSecao(id, botao) {
+      document.querySelectorAll('.painel-sobre').forEach(p => p.classList.remove('ativo'));
+      document.querySelectorAll('.aba-btn').forEach(b => b.classList.remove('ativa'));
+      document.getElementById(id).classList.add('ativo');
+      botao.classList.add('ativa');
+    }
+
+    // Fundo animado: bolinhas verdes ligadas por linhas
+    (function () {
+      const canvas = document.getElementById('fundo');
+      const ctx = canvas.getContext('2d');
+      const parado = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      let w, h, bolinhas = [];
+      const DIST = 140;
+
+      function ajustar() {
+        const dpr = window.devicePixelRatio || 1;
+        w = window.innerWidth; h = window.innerHeight;
+        canvas.width = w * dpr; canvas.height = h * dpr;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        const qtd = Math.min(90, Math.floor((w * h) / 16000));
+        bolinhas = Array.from({ length: qtd }, () => ({
+          x: Math.random() * w,
+          y: Math.random() * h,
+          vx: (Math.random() - 0.5) * 0.5,
+          vy: (Math.random() - 0.5) * 0.5,
+          r: Math.random() * 1.8 + 1.2
+        }));
+      }
+
+      function desenhar() {
+        ctx.clearRect(0, 0, w, h);
+        for (let i = 0; i < bolinhas.length; i++) {
+          const a = bolinhas[i];
+          if (!parado) {
+            a.x += a.vx; a.y += a.vy;
+            if (a.x < 0 || a.x > w) a.vx *= -1;
+            if (a.y < 0 || a.y > h) a.vy *= -1;
+          }
+          for (let j = i + 1; j < bolinhas.length; j++) {
+            const b = bolinhas[j];
+            const d = Math.hypot(a.x - b.x, a.y - b.y);
+            if (d < DIST) {
+              ctx.strokeStyle = 'rgba(' + (window.corRGB || '34, 197, 94') + ',' + (0.25 * (1 - d / DIST)) + ')';
+              ctx.lineWidth = 1;
+              ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+            }
+          }
+          ctx.fillStyle = 'rgba(' + (window.corRGB || '34, 197, 94') + ', 0.7)';
+          ctx.beginPath(); ctx.arc(a.x, a.y, a.r, 0, Math.PI * 2); ctx.fill();
+        }
+        if (!parado) requestAnimationFrame(desenhar);
+      }
+
+      window.addEventListener('resize', ajustar);
+      ajustar();
+      desenhar();
+    })();
+
+    // QR Code do site
+    function gerarQR(url) {
+      const alvo = document.getElementById('qr-imagem');
+      alvo.innerHTML = '';
+      if (!url) return;
+      new QRCode(alvo, { text: url, width: 170, height: 170, colorDark: '#000000', colorLight: '#ffffff', correctLevel: QRCode.CorrectLevel.M });
+    }
+    function abrirQR() {
+      const ehLocal = location.protocol === 'file:' || ['localhost', '127.0.0.1'].includes(location.hostname);
+      document.getElementById('aviso-qr').style.display = ehLocal ? 'block' : 'none';
+      const campo = document.getElementById('qr-url');
+      if (!campo.value) campo.value = ehLocal ? '' : location.href.split('#')[0];
+      gerarQR(campo.value.trim());
+      document.getElementById('modal-qr').classList.add('aberto');
+    }
+    function fecharQR() {
+      document.getElementById('modal-qr').classList.remove('aberto');
+    }
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') { fecharQR(); fecharSobre(); } });
+
+    function irPara(id) {
+      document.querySelectorAll('.tela').forEach(t => t.classList.remove('ativa'));
+      document.getElementById(id).classList.add('ativa');
+      document.body.classList.toggle('no-login', id === 'tela-login' || id === 'tela-cadastro');
+      document.body.classList.toggle('fora-inicio', id !== 'tela-inicio');
+      if (narradorAtivo) falar(AJUDA_TELAS[id], true);
+      window.scrollTo(0, 0);
+    }
+
+    // Aba do mapa: só abre (e carrega) quando a pessoa clica
+    function alternarMapa() {
+      const conteudo = document.getElementById('mapa-conteudo');
+      const botao = document.getElementById('btn-mapa');
+      const abrir = !conteudo.classList.contains('aberto');
+      conteudo.classList.toggle('aberto', abrir);
+      botao.classList.toggle('aberto', abrir);
+      botao.setAttribute('aria-expanded', abrir);
+      if (abrir) {
+        iniciarMapa();
+        setTimeout(() => conteudo.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 100);
+      }
+    }
+
+    // ===== Mapa: Google Maps (com chave) ou OpenStreetMap, pontos reais e fictícios =====
+    // Para usar o Google Maps, cole aqui a sua chave de API (Maps JavaScript API).
+    // Sem chave, o site usa automaticamente o mapa do OpenStreetMap.
+    const GOOGLE_MAPS_API_KEY = '';
+
+    const CENTRO_SP = [-23.555, -46.64];
+    // Pontos FICTÍCIOS: ficam sempre em volta da localização da pessoa (deslocamentos em graus)
+    const FICTICIOS = [
+      { nome: 'Ponto Verde Centro',  tipo: 'coleta',   d: [ 0.0045,  0.0030] },
+      { nome: 'Ponto Verde Praça',   tipo: 'coleta',   d: [-0.0060,  0.0050] },
+      { nome: 'Ponto Verde Mercado', tipo: 'coleta',   d: [ 0.0020, -0.0085] },
+      { nome: 'Ponto Verde Escola',  tipo: 'coleta',   d: [-0.0090, -0.0040] },
+      { nome: 'Ponto Verde Parque',  tipo: 'coleta',   d: [ 0.0105,  0.0075] },
+      { nome: 'Correios Central',    tipo: 'correios', d: [-0.0025,  0.0020] },
+      { nome: 'Correios Bairro',     tipo: 'correios', d: [ 0.0070, -0.0050] },
+      { nome: 'Correios Norte',      tipo: 'correios', d: [-0.0110,  0.0095] }
+    ];
+
+    let motor = null;            // adaptador do mapa (Google ou Leaflet)
+    let mapaIniciado = false;
+    let pontos = [];             // pontos exibidos (reais + fictícios)
+    let posUsuario = null;
+    let pontoSelecionado = null;
+
+    function esc(t) {
+      return String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+    function distanciaM(a, b) {
+      const rad = x => x * Math.PI / 180;
+      const h = Math.sin(rad(b[0] - a[0]) / 2) ** 2 +
+        Math.cos(rad(a[0])) * Math.cos(rad(b[0])) * Math.sin(rad(b[1] - a[1]) / 2) ** 2;
+      return 2 * 6371000 * Math.asin(Math.sqrt(h));
+    }
+    function fmtDist(m) {
+      return m < 1000 ? Math.round(m) + ' m' : (m / 1000).toFixed(1).replace('.', ',') + ' km';
+    }
+    function setStatus(texto) {
+      const el = document.getElementById('status-mapa');
+      if (el) el.textContent = texto;
+    }
+    function seloHTML(p) {
+      return p.real ? '<span class="selo selo-real">REAL</span>' : '<span class="selo selo-fict">FICTÍCIO</span>';
+    }
+    function rotuloTipo(p) {
+      return p.tipo === 'correios' ? (p.real && p.rotulo ? p.rotulo : 'Agência dos Correios') : (p.real ? 'Ponto de reciclagem' : 'Ponto de coleta');
+    }
+
+    // Pino: REAL = círculo cheio com "R"; FICTÍCIO = círculo vazado tracejado com "F"
+    function svgPino(p) {
+      const cor = p.tipo === 'correios' ? '#facc15'
+        : (getComputedStyle(document.documentElement).getPropertyValue('--verde').trim() || '#22c55e');
+      return p.real
+        ? '<svg xmlns="http://www.w3.org/2000/svg" width="34" height="34" viewBox="0 0 34 34"><circle cx="17" cy="17" r="14" fill="' + cor + '" stroke="#fff" stroke-width="3"/><text x="17" y="22" text-anchor="middle" font-family="Arial" font-weight="700" font-size="14" fill="#031007">R</text></svg>'
+        : '<svg xmlns="http://www.w3.org/2000/svg" width="34" height="34" viewBox="0 0 34 34"><circle cx="17" cy="17" r="14" fill="#0b0f0c" fill-opacity="0.85" stroke="' + cor + '" stroke-width="3" stroke-dasharray="5 3"/><text x="17" y="22" text-anchor="middle" font-family="Arial" font-weight="700" font-size="14" fill="' + cor + '">F</text></svg>';
+    }
+
+    function htmlPopup(p, i) {
+      return '<div class="pop"><strong>' + esc(p.nome) + '</strong><br>' + seloHTML(p) + '<br>' +
+        esc(rotuloTipo(p)) + '<br>' +
+        (p.real ? 'Dado real do OpenStreetMap' : 'Exemplo fictício para o TCC') +
+        (p.endereco ? '<br>' + esc(p.endereco) : '') +
+        (p.dist != null ? '<br>A ' + fmtDist(p.dist) + ' de você' : '') +
+        '<br><button class="btn-popup" onclick="selecionarPonto(' + i + ')">SELECIONAR</button></div>';
+    }
+
+    // ----- Motor OpenStreetMap (Leaflet) -----
+    function motorLeaflet(centro) {
+      const el = document.getElementById('mapa');
+      el.innerHTML = '';
+      const m = L.map(el).setView(centro, 14);
+      const FONTES = [
+        { url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
+          opt: { maxNativeZoom: 19, attribution: 'Tiles &copy; Esri', className: 'tiles-escuros' } },
+        { url: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
+          opt: { attribution: '&copy; OpenStreetMap &copy; CARTO' } },
+        { url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+          opt: { attribution: '&copy; OpenStreetMap', className: 'tiles-escuros' } }
+      ];
+      let idx = -1, base = null, erros = 0, carregou = false;
+      function proxima() {
+        if (base) m.removeLayer(base);
+        idx++;
+        if (idx >= FONTES.length) {
+          el.insertAdjacentHTML('beforeend',
+            '<div style="position:absolute;inset:0;z-index:500;display:grid;place-items:center;text-align:center;padding:24px;color:#8aa093;pointer-events:none;">' +
+            'Não foi possível carregar as imagens do mapa.<br>Verifique a internet ou desative bloqueadores de anúncios.</div>');
+          return;
+        }
+        erros = 0; carregou = false;
+        const meu = idx;
+        base = L.tileLayer(FONTES[idx].url, Object.assign({ maxZoom: 19 }, FONTES[idx].opt)).addTo(m);
+        base.on('tileload', () => { carregou = true; });
+        base.on('tileerror', () => { if (!carregou && ++erros >= 3) proxima(); });
+        setTimeout(() => { if (!carregou && idx === meu) proxima(); }, 6000);
+      }
+      proxima();
+
+      const camada = L.layerGroup().addTo(m);
+      let marcaUsuario = null, circuloPrec = null;
+      return {
+        nome: 'leaflet',
+        centralizar(pos, zoom) { m.setView(pos, zoom); },
+        foco(pos) { m.panTo(pos); },
+        usuario(pos, prec) {
+          if (marcaUsuario) { m.removeLayer(marcaUsuario); m.removeLayer(circuloPrec); }
+          circuloPrec = L.circle(pos, { radius: prec, color: '#3b82f6', weight: 1, fillColor: '#3b82f6', fillOpacity: 0.12 }).addTo(m);
+          marcaUsuario = L.circleMarker(pos, { radius: 9, color: '#fff', weight: 3, fillColor: '#3b82f6', fillOpacity: 1 })
+            .addTo(m).bindPopup('Você está aqui');
+        },
+        limpar() { camada.clearLayers(); },
+        pino(p, i) {
+          const icone = L.divIcon({ className: '', html: svgPino(p), iconSize: [34, 34], iconAnchor: [17, 17] });
+          L.marker(p.pos, { icon: icone, title: p.nome }).addTo(camada).bindPopup(htmlPopup(p, i));
+        },
+        enquadrar(lista) { if (lista.length > 1) m.fitBounds(L.latLngBounds(lista).pad(0.15)); },
+        fechar() { m.closePopup(); },
+        ajustar() { setTimeout(() => m.invalidateSize(), 50); }
+      };
+    }
+
+    // ----- Motor Google Maps -----
+    const ESTILO_ESCURO = [
+      { elementType: 'geometry', stylers: [{ color: '#1d2c26' }] },
+      { elementType: 'labels.text.stroke', stylers: [{ color: '#0b0f0c' }] },
+      { elementType: 'labels.text.fill', stylers: [{ color: '#9fb5a8' }] },
+      { featureType: 'road', elementType: 'geometry', stylers: [{ color: '#2f4a3d' }] },
+      { featureType: 'water', elementType: 'geometry', stylers: [{ color: '#0b1a24' }] },
+      { featureType: 'poi', stylers: [{ visibility: 'off' }] },
+      { featureType: 'transit', stylers: [{ visibility: 'off' }] }
+    ];
+    function motorGoogle(centro) {
+      const el = document.getElementById('mapa');
+      el.innerHTML = '';
+      const m = new google.maps.Map(el, {
+        center: { lat: centro[0], lng: centro[1] }, zoom: 14,
+        mapTypeControl: false, streetViewControl: false, fullscreenControl: false,
+        styles: ESTILO_ESCURO
+      });
+      const info = new google.maps.InfoWindow();
+      let marcadores = [], marcaUsuario = null, circuloPrec = null;
+      const ll = pos => ({ lat: pos[0], lng: pos[1] });
+      return {
+        nome: 'google',
+        centralizar(pos, zoom) { m.setCenter(ll(pos)); m.setZoom(zoom); },
+        foco(pos) { m.panTo(ll(pos)); },
+        usuario(pos, prec) {
+          if (marcaUsuario) { marcaUsuario.setMap(null); circuloPrec.setMap(null); }
+          circuloPrec = new google.maps.Circle({ map: m, center: ll(pos), radius: prec, strokeColor: '#3b82f6', strokeWeight: 1, fillColor: '#3b82f6', fillOpacity: 0.12 });
+          marcaUsuario = new google.maps.Marker({
+            map: m, position: ll(pos), title: 'Você está aqui',
+            icon: { path: google.maps.SymbolPath.CIRCLE, scale: 8, fillColor: '#3b82f6', fillOpacity: 1, strokeColor: '#fff', strokeWeight: 3 }
+          });
+        },
+        limpar() { marcadores.forEach(x => x.setMap(null)); marcadores = []; },
+        pino(p, i) {
+          const mk = new google.maps.Marker({
+            map: m, position: ll(p.pos), title: p.nome,
+            icon: { url: 'data:image/svg+xml;charset=UTF-8,' + encodeURIComponent(svgPino(p)), scaledSize: new google.maps.Size(34, 34), anchor: new google.maps.Point(17, 17) }
+          });
+          mk.addListener('click', () => { info.setContent(htmlPopup(p, i)); info.open({ map: m, anchor: mk }); });
+          marcadores.push(mk);
+        },
+        enquadrar(lista) {
+          if (lista.length < 2) return;
+          const b = new google.maps.LatLngBounds();
+          lista.forEach(pos => b.extend(ll(pos)));
+          m.fitBounds(b, 40);
+        },
+        fechar() { info.close(); },
+        ajustar() { setTimeout(() => google.maps.event.trigger(m, 'resize'), 50); }
+      };
+    }
+
+    function carregarGoogle() {
+      return new Promise((ok, falha) => {
+        if (!GOOGLE_MAPS_API_KEY) return falha(new Error('sem chave'));
+        window.gm_authFailure = () => {
+          // chave inválida ou API não ativada: volta para o OpenStreetMap
+          if (motor && motor.nome === 'google') {
+            motor = motorLeaflet(posUsuario || CENTRO_SP);
+            if (posUsuario) motor.usuario(posUsuario, 50);
+            redesenharPontos();
+          }
+          falha(new Error('auth'));
+        };
+        window.__gmPronto = () => ok();
+        const s = document.createElement('script');
+        s.src = 'https://maps.googleapis.com/maps/api/js?key=' + encodeURIComponent(GOOGLE_MAPS_API_KEY) +
+          '&callback=__gmPronto&language=pt-BR&region=BR';
+        s.async = true;
+        s.onerror = () => falha(new Error('rede'));
+        document.head.appendChild(s);
+        setTimeout(() => falha(new Error('tempo')), 10000);
+      });
+    }
+
+    // ----- Pontos -----
+    function criarFicticios(centro) {
+      return FICTICIOS.map(f => ({
+        nome: f.nome, tipo: f.tipo, real: false,
+        pos: [centro[0] + f.d[0], centro[1] + f.d[1]]
+      }));
+    }
+
+    // Pontos REAIS vindos do OpenStreetMap (agências postais e pontos de reciclagem)
+    async function buscarReais(c) {
+      const q = '[out:json][timeout:15];(' +
+        'nwr["amenity"="post_office"](around:5000,' + c[0] + ',' + c[1] + ');' +
+        'nwr["amenity"="recycling"](around:5000,' + c[0] + ',' + c[1] + ');' +
+        ');out center 60;';
+      const r = await fetch('https://overpass-api.de/api/interpreter', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: 'data=' + encodeURIComponent(q)
+      });
+      if (!r.ok) throw new Error('overpass');
+      const j = await r.json();
+      const lista = (j.elements || []).map(e => {
+        const lat = e.lat != null ? e.lat : (e.center && e.center.lat);
+        const lng = e.lon != null ? e.lon : (e.center && e.center.lon);
+        if (lat == null || lng == null) return null;
+        const t = e.tags || {};
+        const postal = t.amenity === 'post_office';
+        const ehCorreios = /correios|ect/i.test((t.name || '') + ' ' + (t.operator || '') + ' ' + (t.brand || ''));
+        return {
+          nome: t.name || (postal ? (ehCorreios ? 'Agência dos Correios' : 'Agência postal') : 'Ponto de reciclagem'),
+          tipo: postal ? 'correios' : 'coleta',
+          rotulo: postal && !ehCorreios ? 'Agência postal' : 'Agência dos Correios',
+          real: true,
+          pos: [lat, lng],
+          endereco: [t['addr:street'], t['addr:housenumber']].filter(Boolean).join(', ')
+        };
+      }).filter(Boolean);
+      lista.forEach(p => { p.dist = distanciaM(c, p.pos); });
+      return lista.sort((a, b) => a.dist - b.dist).slice(0, 12);
+    }
+
+    function redesenharPontos() {
+      if (!motor) return;
+      if (posUsuario) pontos.forEach(p => { p.dist = distanciaM(posUsuario, p.pos); });
+      pontos.sort((a, b) => (a.dist != null && b.dist != null) ? a.dist - b.dist : 0);
+      motor.limpar();
+      pontos.forEach((p, i) => motor.pino(p, i));
+      const lista = document.getElementById('lista-pontos');
+      lista.innerHTML = pontos.map((p, i) =>
+        '<button type="button" class="item-ponto" onclick="selecionarPonto(' + i + ', true)">' +
+        '<span><strong>' + esc(p.nome) + '</strong><br><small>' + esc(rotuloTipo(p)) +
+        (p.dist != null ? ' · ' + fmtDist(p.dist) : '') + '</small></span>' + seloHTML(p) + '</button>'
+      ).join('');
+    }
+    window.redesenharPontos = redesenharPontos;
+
+    async function iniciarMapa() {
+      if (mapaIniciado) { motor.ajustar(); return; }
+      mapaIniciado = true;
+      setStatus('Carregando o mapa...');
+      try {
+        await carregarGoogle();
+        motor = motorGoogle(CENTRO_SP);
+      } catch (e) {
+        motor = motorLeaflet(CENTRO_SP);
+      }
+      motor.ajustar();
+      window.mapaPronto = true;
+      pontos = criarFicticios(CENTRO_SP);
+      redesenharPontos();
+      localizar();
+    }
+
+    function localizar() {
+      if (!navigator.geolocation) {
+        setStatus('Seu navegador não permite localização. Mostrando São Paulo, só com pontos fictícios.');
+        return;
+      }
+      setStatus('Procurando sua localização exata...');
+      navigator.geolocation.getCurrentPosition(pos => {
+        posUsuario = [pos.coords.latitude, pos.coords.longitude];
+        const prec = pos.coords.accuracy;
+        motor.usuario(posUsuario, prec);
+        motor.centralizar(posUsuario, 15);
+        pontos = criarFicticios(posUsuario);
+        redesenharPontos();
+        setStatus('Você está aqui (precisão de cerca de ' + Math.round(prec) + ' m). Buscando pontos reais por perto...');
+        buscarReais(posUsuario).then(reais => {
+          pontos = reais.concat(criarFicticios(posUsuario));
+          redesenharPontos();
+          motor.enquadrar([posUsuario].concat(pontos.slice(0, 6).map(p => p.pos)));
+          setStatus(reais.length
+            ? 'Encontrei ' + reais.length + ' ponto(s) REAL(is) perto de você. Os marcados como FICTÍCIO são só exemplos do projeto.'
+            : 'Não achei pontos reais perto de você no OpenStreetMap. Os pontos mostrados são FICTÍCIOS (exemplos do projeto).');
+        }).catch(() => {
+          setStatus('Não consegui buscar os pontos reais agora. Os pontos mostrados são FICTÍCIOS (exemplos do projeto).');
+        });
+      }, err => {
+        setStatus(err && err.code === 1
+          ? 'Localização negada. Permita o acesso no navegador para ver pontos perto de você. Mostrando São Paulo (pontos fictícios).'
+          : 'Não consegui descobrir sua localização. Mostrando São Paulo (pontos fictícios).');
+      }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
+    }
+
+    function selecionarPonto(i, vindoDaLista) {
+      pontoSelecionado = pontos[i];
+      document.getElementById('selecionado').innerHTML =
+        'Ponto selecionado: <strong>' + esc(pontoSelecionado.nome) + '</strong> ' + seloHTML(pontoSelecionado);
+      motor.fechar();
+      if (vindoDaLista) motor.foco(pontoSelecionado.pos);
+    }
+
+    // Login (simulado: sem servidor, só front-end)
+    function definirUsuario(nome) {
+      document.getElementById('nome-usuario').textContent = nome;
+      document.getElementById('avatar').textContent = nome.charAt(0).toUpperCase();
+      document.getElementById('btn-entrar').style.display = 'none';
+      document.getElementById('btn-criar').style.display = 'none';
+      document.getElementById('usuario').style.display = 'flex';
+      irPara('tela-inicio');
+    }
+    document.getElementById('form-cadastro').addEventListener('submit', e => {
+      e.preventDefault();
+      const erro = document.getElementById('erro-cadastro');
+      if (document.getElementById('cad-senha').value !== document.getElementById('cad-senha2').value) {
+        erro.textContent = 'As senhas não coincidem.';
+        return;
+      }
+      erro.textContent = '';
+      definirUsuario(document.getElementById('cad-nome').value.trim().split(' ')[0]);
+      e.target.reset();
+    });
+    function entrarSocial(provedor) {
+      definirUsuario('Usuário ' + provedor);
+    }
+    document.getElementById('form-login').addEventListener('submit', e => {
+      e.preventDefault();
+      const nome = document.getElementById('email').value.split('@')[0];
+      definirUsuario(nome);
+      e.target.reset();
+    });
+    function sair() {
+      document.getElementById('usuario').style.display = 'none';
+      document.getElementById('btn-entrar').style.display = '';
+      document.getElementById('btn-criar').style.display = '';
+    }
+
+    // Máscara do CEP + preenchimento automático (ViaCEP)
+    const cep = document.getElementById('cep');
+    cep.addEventListener('input', async () => {
+      let v = cep.value.replace(/\D/g, '').slice(0, 8);
+      cep.value = v.length > 5 ? v.slice(0, 5) + '-' + v.slice(5) : v;
+      if (v.length === 8) {
+        try {
+          const r = await fetch('https://viacep.com.br/ws/' + v + '/json/');
+          const d = await r.json();
+          if (!d.erro) {
+            document.getElementById('rua').value = d.logradouro || '';
+            document.getElementById('bairro').value = d.bairro || '';
+            document.getElementById('cidade').value = d.localidade || '';
+            document.getElementById('uf').value = d.uf || '';
+            document.getElementById('numero').focus();
+          }
+        } catch (e) { /* sem internet: preenche manualmente */ }
+      }
+    });
+
+    document.getElementById('form-endereco').addEventListener('submit', e => {
+      e.preventDefault();
+      // Tudo é fictício: campos vazios não bloqueiam a confirmação
+      const g = id => document.getElementById(id).value.trim();
+      const partes = [g('rua'), g('numero'), g('complemento')].filter(Boolean).join(', ');
+      const local = [g('bairro'), [g('cidade'), g('uf').toUpperCase()].filter(Boolean).join('/')].filter(Boolean).join(' — ');
+      let html = 'Solicitação registrada' + (g('nome') ? ' para <strong>' + g('nome') + '</strong>' : '') + '.';
+      if (partes) html += '<br>' + partes;
+      if (local) html += '<br>' + local;
+      if (g('cep')) html += '<br>CEP ' + g('cep');
+      html += '<br><br>Ponto de coleta: <strong>' +
+        (pontoSelecionado ? pontoSelecionado.nome + (pontoSelecionado.real ? ' (real)' : ' (fictício)') : 'não selecionado') + '</strong>';
+      document.getElementById('texto-resumo').innerHTML = html;
+      irPara('tela-confirmacao');
+    });
+
+    function novaDevolucao() {
+      document.getElementById('form-endereco').reset();
+      pontoSelecionado = null;
+      document.getElementById('selecionado').textContent = 'Nenhum ponto selecionado.';
+      irPara('tela-inicio');
+    }
+  </script>
+</body>
+</html>
